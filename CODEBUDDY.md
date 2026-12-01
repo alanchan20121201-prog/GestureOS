@@ -947,3 +947,14 @@ UNLOCKED / LOCKED / GRACE（2s）/ RELEASED。
 - 硬超时切换摄像头后端：OpenCV 构造函数无法安全中断，强做会留下线程/句柄风险；改用健康信息显示和手动切换。
 - GPU/DirectML 推理后端：需重写推理层，风险高。
 - 暂停时释放摄像头：会增加恢复延迟，不建议。
+
+
+---
+
+## 35. 打包与发布（2026-12-01）
+
+- PyInstaller 6.22.3，onefile + noconsole，入口 `gestureos_entry.py`（frozen 时重定向 stdout/stderr 到 `%TEMP%/gestureos_debug.log`，并设置 AppUserModelID）。
+- 打包资源：ICO、assets（QSS 图标）、`models/hand_landmarker.task`、`config/default_bindings.json`，`--collect-all mediapipe`。
+- 产物：`dist_final/GestureOS.exe`（约 158MB）。已复制到 `%LOCALAPPDATA%/Programs/GestureOS/` 并直接启动验证：进程存在、窗口/图标/界面正常。
+- GitHub：`git init` + commit + `gh repo create GestureOS --public --source=. --push`；仓库 https://github.com/alanchan20121201-prog/GestureOS
+- Release：`v1.0.0` 附带 exe，https://github.com/alanchan20121201-prog/GestureOS/releases/tag/v1.0.0

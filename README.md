@@ -1,5 +1,8 @@
 # GestureOS
 
+> GitHub: https://github.com/alanchan20121201-prog/GestureOS  
+> Windows 一键版（v1.0.0）: https://github.com/alanchan20121201-prog/GestureOS/releases/tag/v1.0.0
+
 **抬手之间，万物可控。** 基于普通摄像头的本地手势控制软件。
 
 当前为 **Phase 1 MVP**：Windows 优先，纯本地运行，不联网、不保存画面。
