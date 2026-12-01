@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "settings": {
+    "dominant_hand": "auto",
+    "sensitivity": "medium",
+    "min_confidence": 0.8,
+    "dwell_ms": 200,
+    "global_cooldown_ms": 250,
+    "multi_person": false,
+    "max_hands": 2,
+    "allow_takeover": false,
+    "grace_ms": 2000,
+    "control_roi": [0.2, 0.12, 0.8, 0.88],
+    "performance_mode": "balanced",
+    "show_bystander": true,
+    "show_skeleton": false,
+    "enable_sound": false,
+    "camera_index": 0,
+    "camera_width": 640,
+    "camera_height": 480,
+    "mirror": true,
+    "screenshot_dir": "",
+    "screenshot_format": "png"
+  },
+  "enabled_gestures": [
+    "palm_open",
+    "fist",
+    "snap",
+    "swipe_left",
+    "swipe_right",
+    "point_up",
+    "point_down",
+    "pinch",
+    "ok",
+    "num_1",
+    "num_2",
+    "num_3",
+    "num_4",
+    "num_5",
+    "thumb_up",
+    "thumb_down",
+    "victory"
+  ],
+  "bindings": [
+    {
+      "gesture": "snap",
+      "action": "screenshot",
+      "params": { "format": "png" },
+      "enabled": true,
+      "cooldown_ms": 900,
+      "priority": 10,
+      "require_confirm": false
+    },
+    {
+      "gesture": "fist",
+      "action": "media_play_pause",
+      "params": {},
+      "enabled": true,
+      "priority": 5,
+      "require_confirm": false
+    },
+    {
+      "gesture": "swipe_left",
+      "action": "hotkey",
+      "params": { "keys": ["pageup"] },
+      "enabled": true,
+      "priority": 5,
+      "require_confirm": false
+    },
+    {
+      "gesture": "swipe_right",
+      "action": "hotkey",
+      "params": { "keys": ["pagedown"] },
+      "enabled": true,
+      "priority": 5,
+      "require_confirm": false
+    },
+    {
+      "gesture": "point_up",
+      "action": "scroll",
+      "params": { "dy": 3, "dx": 0 },
+      "enabled": true,
+      "priority": 5,
+      "require_confirm": false
+    },
+    {
+      "gesture": "point_down",
+      "action": "scroll",
+      "params": { "dy": -3, "dx": 0 },
+      "enabled": true,
+      "priority": 5,
+      "require_confirm": false
+    },
+    {
+      "gesture": "pinch",
+      "action": "click",
+      "params": { "button": "left", "clicks": 1 },
+      "enabled": true,
+      "priority": 5,
+      "require_confirm": false
+    },
+    {
+      "gesture": "ok",
+      "action": "hotkey",
+      "params": { "keys": ["enter"] },
+      "enabled": true,
+      "priority": 5,
+      "require_confirm": false
+    },
+    {
+      "gesture": "thumb_up",
+      "action": "volume_up",
+      "params": {},
+      "enabled": true,
+      "priority": 5,
+      "require_confirm": false
+    },
+    {
+      "gesture": "thumb_down",
+      "action": "volume_down",
+      "params": {},
+      "enabled": true,
+      "priority": 5,
+      "require_confirm": false
+    }
+  ]
+}

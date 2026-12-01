@@ -1,0 +1,12 @@
+mediapipe>=0.10.14
+opencv-python>=4.9
+pydantic>=2.6
+PySide6-Essentials>=6.6
+pynput>=1.7
+mss>=9.0
+Pillow>=10.0
+loguru>=0.7
+
+# dev / test
+pytest>=8.0
+pytest-qt>=4.4

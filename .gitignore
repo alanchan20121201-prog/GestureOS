@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+build/
+build_final/
+dist/
+dist_final/
+release/
+*.spec
+.workbuddy/
+docs/_*.png
+*.log
+tests/_tmp_shot/
