@@ -191,11 +191,13 @@ class GestureClassifier:
         distance = (dx * dx + dy * dy) ** 0.5
         speed = distance / (dt * scale)
         metrics.speed = speed
-        if distance >= 0.35 * scale and speed >= 1.0:
-            if abs(dx) > 1.4 * abs(dy) and abs(dx) >= 0.25 * scale:
+        if distance >= 0.25 * scale and speed >= 0.8:
+            # Natural waves are often slightly diagonal: use the dominant
+            # axis (ratio 1.0) instead of requiring a nearly perfect axis.
+            if abs(dx) >= abs(dy) and abs(dx) >= 0.18 * scale:
                 metrics.direction = "left" if dx < 0 else "right"
                 return "swipe_left" if dx < 0 else "swipe_right"
-            if abs(dy) > 1.4 * abs(dx) and abs(dy) >= 0.25 * scale:
+            if abs(dy) > abs(dx) and abs(dy) >= 0.18 * scale:
                 metrics.direction = "up" if dy < 0 else "down"
                 return "point_up" if dy < 0 else "point_down"
         return None

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from collections import deque
 import time
 from collections.abc import Callable
@@ -77,6 +78,10 @@ class GestureEngine:
         self._pinch_started_ms = 0
         self._pinch_released_ms = 0
         self._pinch_missing_since_ms = 0
+        self._open_since_ms = 0
+        self._motion_boost_until = 0.0
+        self._motion_prev: object | None = None
+        self._drag_velocity = (0.0, 0.0)
         self._pinch_anchor = (0.0, 0.0)
         self._pinch_moved = 0.0
         self._last_click_ms = 0
@@ -176,8 +181,11 @@ class GestureEngine:
 
     @staticmethod
     def _drag_point(observation) -> tuple[float, float]:
-        """Palm centre (wrist + MCPs), stable while the fingers pinch."""
-        points = observation.landmarks[:, :2]
+        """Palm centre from RAW landmarks: no OneEuro lag for the cursor."""
+        points = getattr(observation, "raw_landmarks", None)
+        if points is None:
+            points = observation.landmarks
+        points = points[:, :2]
         palm = points[[0, 5, 9, 13, 17]].mean(axis=0)
         return float(palm[0]), float(palm[1])
 
@@ -198,6 +206,23 @@ class GestureEngine:
         )
         self._pinch_now = pinch_now
         if not pinch_now:
+            # Track a clearly open hand on EVERY non-pinch frame, not only on
+            # the release frame, so an open pose held >=100ms can arm a click.
+            try:
+                from gestureos.perception.features import extract
+
+                openness = (
+                    extract(observation).openness
+                    if observation is not None
+                    else 0.0
+                )
+            except Exception:
+                openness = 0.0
+            if openness >= 0.45:
+                if self._open_since_ms == 0:
+                    self._open_since_ms = now_ms
+            else:
+                self._open_since_ms = 0
             if self._pinch_active:
                 if self._pinch_missing_since_ms == 0:
                     self._pinch_missing_since_ms = now_ms
@@ -208,9 +233,11 @@ class GestureEngine:
                 was_dragging = self._dragging
                 duration = now_ms - self._pinch_started_ms
                 self._pinch_active = False
-                # Only a deliberate release arms the click gesture. A quick
-                # accidental pinch/open must not count as "release".
-                if was_dragging or duration >= 150:
+                # Click is armed ONLY after a deliberate hold/drag AND a clearly
+                # open hand held for >=100ms. Relaxing the thumb during a drag
+                # must never arm a click.
+                open_ok = self._open_since_ms and now_ms - self._open_since_ms >= 100
+                if (was_dragging or duration >= 150) and open_ok:
                     self._pinch_released_ms = now_ms
                 self._pinch_guard_until_ms = now_ms + 250
             self._pinch_missing_since_ms = 0
@@ -230,6 +257,8 @@ class GestureEngine:
             self._drag_anchor = (cx, cy)
             self._drag_last = (cx, cy)
             self._drag_prev_delta = (0.0, 0.0)
+            self._drag_velocity = (0.0, 0.0)
+            self._open_since_ms = 0
             self._emit_message("捏合：移动=拖动，快速松开=点击")
             # Leave and touch again quickly: this is the user's click gesture,
             # so fire on the re-touch instead of waiting for another release.
@@ -246,13 +275,19 @@ class GestureEngine:
         self._pinch_moved = max(self._pinch_moved, moved)
 
         if self._dragging:
-            raw_dx = (cx - self._drag_last[0]) * self._drag_screen[0] * 1.3
-            raw_dy = (cy - self._drag_last[1]) * self._drag_screen[1] * 1.3
-            # Light low-pass on the delta: the palm centre is already stable,
-            # this removes the remaining frame-to-frame shimmer.
-            dx = 0.5 * raw_dx + 0.5 * self._drag_prev_delta[0]
-            dy = 0.5 * raw_dy + 0.5 * self._drag_prev_delta[1]
-            if abs(dx) + abs(dy) < 2.0:
+            # Lead the raw palm by ~20ms of velocity to cancel pipeline lag;
+            # clamp so a direction reversal cannot jump.
+            vx = 0.6 * (cx - self._drag_last[0]) + 0.4 * self._drag_velocity[0]
+            vy = 0.6 * (cy - self._drag_last[1]) + 0.4 * self._drag_velocity[1]
+            self._drag_velocity = (vx, vy)
+            lead_x = max(-0.025, min(0.025, vx * 0.02))
+            lead_y = max(-0.025, min(0.025, vy * 0.02))
+            tx, ty = cx + lead_x, cy + lead_y
+            raw_dx = (tx - self._drag_last[0]) * self._drag_screen[0] * 1.5
+            raw_dy = (ty - self._drag_last[1]) * self._drag_screen[1] * 1.5
+            dx = 0.7 * raw_dx + 0.3 * self._drag_prev_delta[0]
+            dy = 0.7 * raw_dy + 0.3 * self._drag_prev_delta[1]
+            if abs(dx) + abs(dy) < 1.0:
                 return
             self.executor.drag_by(dx, dy)
             self._drag_prev_delta = (dx, dy)
@@ -326,6 +361,20 @@ class GestureEngine:
         except Exception:
             self._preview_pending.clear()
             logger.exception("Preview frame failed")
+
+    def _note_frame_motion(self, frame) -> None:
+        """Camera-rate motion detector: bump inference to 30fps immediately."""
+        small = cv2.resize(frame, (160, 120), interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        previous = self._motion_prev
+        self._motion_prev = gray
+        if previous is None:
+            return
+        diff = float(cv2.mean(cv2.absdiff(gray, previous))[0])
+        if diff > 5.0:
+            self._motion_boost_until = time.perf_counter() + 0.4
+            self._adaptive_fps = 30.0
+            self._motion_slow = 0
 
     def _update_motion(self, observation, now_ms: int) -> None:
         """Adapt inference rate: slow when the hand rests, fast when moving."""
@@ -580,6 +629,7 @@ class GestureEngine:
                         self._capture_fps_start = time.perf_counter()
                     try:
                         frame = prepare_frame(frame, self._mirror)
+                        self._note_frame_motion(frame)
                     except Exception:
                         logger.exception("Frame preparation failed")
                         continue
@@ -632,6 +682,10 @@ class GestureEngine:
 
                 now = time.perf_counter()
                 target = self._profile.target_fps or self._adaptive_fps
+                if time.perf_counter() < self._motion_boost_until:
+                    target = 30.0
+                if self._pinch_active or self._dragging:
+                    target = 30.0
                 if not self._window_visible:
                     target = min(target, 8.0) if target > 0 else 8.0
                 if target > 0:
@@ -685,11 +739,22 @@ class GestureEngine:
 
                     collecting = self._collect is not None
                     self._maybe_collect(owner_result.target, now_ms)
+                    obs_classify = owner_result.target
+                    fast_motion = time.perf_counter() < self._motion_boost_until
+                    if (
+                        fast_motion
+                        and obs_classify is not None
+                        and getattr(obs_classify, "raw_landmarks", None) is not None
+                    ):
+                        obs_classify = replace(
+                            obs_classify, landmarks=obs_classify.raw_landmarks
+                        )
                     gesture, metrics = self.classifier.classify(
-                        owner_result.target,
+                        obs_classify,
                         now_ms,
                         prefer_numbers=self.settings.prefer_number_gestures,
                     )
+                    metrics.fast_motion = fast_motion
                     self._gesture_history.append((time.strftime("%H:%M:%S"), gesture or "-", round(metrics.confidence, 2)))
                     self._update_pinch(gesture, owner_result.target, now_ms)
                     pinching = self.settings.pinch_drag and (

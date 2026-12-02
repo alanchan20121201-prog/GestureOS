@@ -958,3 +958,41 @@ UNLOCKED / LOCKED / GRACE（2s）/ RELEASED。
 - 产物：`dist_final/GestureOS.exe`（约 158MB）。已复制到 `%LOCALAPPDATA%/Programs/GestureOS/` 并直接启动验证：进程存在、窗口/图标/界面正常。
 - GitHub：`git init` + commit + `gh repo create GestureOS --public --source=. --push`；仓库 https://github.com/alanchan20121201-prog/GestureOS
 - Release：`v1.0.0` 附带 exe，https://github.com/alanchan20121201-prog/GestureOS/releases/tag/v1.0.0
+
+---
+
+## 36. 用户实测问题修复（2026-12-02）
+
+用户反馈：拖动中仍误点击、快速动作识别不了、鼠标卡顿延迟大、竖拇指只响一次、挥手方向识别错、UI 显示与实测行为不符。
+
+### 36.1 拖动误点击
+
+- 点击 arm 条件收紧为：**捏合持续 ≥150ms 或刚拖完** + **手完全张开（openness ≥0.45）并保持 ≥100ms**。
+- 拖动中拇指稍微放松（仍是握拳姿态）永远不会 arm 点击；新增回归测试。
+- 撤销「一捏合就点击」的宽松逻辑，只有明确的「松开成张掌 → 再捏合」才点击。
+
+### 36.2 快速动作识别不了
+
+- 摄像头帧级运动检测：160×120 灰度帧差 >5 立即把推理提到 30fps 并保持 400ms（不再等推理帧判断）。
+- 捏合/拖动期间强制 30fps。
+- 快速运动时用 raw landmarks 分类（跳过 OneEuro 延迟）。
+- `GestureMetrics.fast_motion` + 高置信度（≥0.9）时静态驻留从 150–300ms 缩短到 70ms；普通情况不变。
+- 挥手阈值放宽：距离 0.35→0.25 掌宽、速度 1.0→0.8、方向比 1.4→1.0（按主轴判定），水平挥手不再被判成上下。
+
+### 36.3 鼠标卡顿/延迟
+
+- 拖动位移动点改用 raw landmarks（无 OneEuro 延迟）。
+- 加入 20ms 速度前推（单点夹取 ≤2.5% 画面）。
+- EMA 0.5→0.7（更少滞后）、增益 1.3→1.5、死区 2→1px。
+- 拖动期间强制 30fps，避免静止时降到 10fps 导致鼠标一卡一卡。
+
+### 36.4 持续竖拇指连发
+
+- `volume_up/volume_down` 现在按住会重复：首次 900ms，随后 600/400/300/250ms 逐渐加快；松手即停。
+- 连发逻辑放在 COOLDOWN 状态处理之前，避免被冷却打断。
+
+### 36.5 验证
+
+- 新增 `scripts/action_check.py`：18 项全动作端到端检查（10 个绑定、4 个挥手方向、拖动不点击、松开再捏合点击、连发、快速驻留），全部通过。
+- 78 个单元测试通过；`scripts/selfcheck.py` 12/12 全 OK。
+- 自检曾失败的根因是之前验证 exe 时留下的两个 GestureOS 进程占着摄像头，已关闭。

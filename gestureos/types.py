@@ -49,6 +49,7 @@ class GestureMetrics:
     spread: float = 0.0
     open_score: float = 0.0
     source: str = "builtin"  # "builtin" | "custom"
+    fast_motion: bool = False
 
 
 @dataclass(slots=True)

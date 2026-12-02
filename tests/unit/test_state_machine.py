@@ -194,3 +194,37 @@ def test_static_gesture_needs_two_votes() -> None:
     machine.update("ok", metrics, 1000)  # different pose breaks the fist votes
     assert machine.update("fist", metrics, 1301) is None
     assert machine.update("fist", metrics, 1601) is not None
+
+
+def test_held_volume_repeats_with_accelerating_intervals() -> None:
+    config = AppConfig(
+        settings=Settings(dwell_ms=150, global_cooldown_ms=0),
+        enabled_gestures=list(ALL_GESTURE_IDS),
+        bindings=[Binding(gesture="thumb_up", action="volume_up")],
+    )
+    executor = FakeExecutor()
+    machine = StateMachine(config, ActionMapper(config), executor, Guard(config.settings))
+    metrics = GestureMetrics(confidence=0.95)
+    assert machine.update("thumb_up", metrics, 1000) is None
+    assert machine.update("thumb_up", metrics, 1050) is None
+    assert machine.update("thumb_up", metrics, 1210) is not None  # dwell 200ms
+    assert machine.update("thumb_up", metrics, 1300) is None
+    assert machine.update("thumb_up", metrics, 2210) is not None
+    assert machine.update("thumb_up", metrics, 2811) is not None
+    assert machine.update("thumb_up", metrics, 3212) is not None
+    assert len(executor.calls) == 4
+
+
+def test_fast_motion_shortens_dwell() -> None:
+    machine, executor = make_machine()
+    fist = GestureMetrics(confidence=0.95, fast_motion=True)
+    machine.update("fist", fist, 1000)
+    machine.update("fist", fist, 1040)
+    assert machine.update("fist", fist, 1075) is not None
+    assert len(executor.calls) == 1
+
+    slow, other = make_machine()
+    normal = GestureMetrics(confidence=0.95)
+    slow.update("fist", normal, 1000)
+    slow.update("fist", normal, 1040)
+    assert slow.update("fist", normal, 1075) is None

@@ -117,13 +117,27 @@ def test_repinch_clicks_on_retouch() -> None:
     engine, fake = _engine(True)
     hand = pinch_hand()
     engine._update_pinch("pinch", hand, 1000)
-    engine._update_pinch("fist", fist_hand(), 1600)  # flicker
-    engine._update_pinch("fist", fist_hand(), 1700)  # deliberate release
+    # A click is armed only after the hand clearly opens for >=100ms.
+    engine._update_pinch("palm_open", open_hand(), 1600)  # first open frame
+    engine._update_pinch("palm_open", open_hand(), 1710)  # open held 110ms
     assert fake.actions == []
     engine._update_pinch("pinch", hand, 1750)  # re-pinch within 350ms
     assert len(fake.actions) == 1
     assert fake.actions[0].action == "click"
     assert engine.fsm._suppress_fist is True
+
+
+def test_loose_finger_during_drag_does_not_click() -> None:
+    # Relaxing the thumb is NOT a full open hand: no click may be armed.
+    engine, fake = _engine(True)
+    hand = pinch_hand()
+    engine._update_pinch("pinch", hand, 1000)
+    engine._update_pinch("pinch", _shift(hand, 0.05), 1250)
+    assert fake.started == 1
+    engine._update_pinch("fist", fist_hand(), 1300)
+    engine._update_pinch("fist", fist_hand(), 1400)
+    engine._update_pinch("pinch", hand, 1500)
+    assert fake.actions == []
 
 
 def test_pinch_signal_uses_raw_geometry() -> None:
@@ -136,8 +150,8 @@ def test_pinch_signal_uses_raw_geometry() -> None:
 def test_tap_works_even_if_classifier_says_fist() -> None:
     engine, fake = _engine(True)
     engine._update_pinch("fist", pinch_hand(), 1000)
-    engine._update_pinch("fist", fist_hand(), 1120)
-    engine._update_pinch("fist", fist_hand(), 1210)  # release
+    engine._update_pinch("fist", open_hand(), 1120)
+    engine._update_pinch("fist", open_hand(), 1230)  # fully open >=100ms
     engine._update_pinch("fist", pinch_hand(), 1300)  # re-pinch
     assert len(fake.actions) == 1
     assert fake.actions[0].action == "click"

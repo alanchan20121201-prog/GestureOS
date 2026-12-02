@@ -48,6 +48,9 @@ class StateMachine:
         self._latched_gesture: str | None = None
         # Static actions need 2 sightings inside 350ms before firing.
         self._votes: list[tuple[int, str]] = []
+        self._repeat_action: str | None = None
+        self._repeat_next_ms = 0
+        self._repeat_count = 0
 
     def set_config(self, config: AppConfig) -> None:
         self.settings = config.settings
@@ -61,6 +64,7 @@ class StateMachine:
         self._suppress_fist = False
         self._latched_gesture = None
         self._votes.clear()
+        self._repeat_action = None
         self.message = "已暂停"
 
     def resume(self) -> None:
@@ -70,6 +74,7 @@ class StateMachine:
         self._suppress_fist = False
         self._latched_gesture = None
         self._votes.clear()
+        self._repeat_action = None
         self.message = "已恢复"
 
     def notify_owner_locked(self, now_ms: int) -> None:
@@ -96,11 +101,32 @@ class StateMachine:
         self._suppress_fist = False
         self._latched_gesture = None
         self._votes.clear()
+        self._repeat_action = None
         if self.state not in {AppState.SUSPENDED, AppState.FAULT}:
             self.state = AppState.IDLE
 
     def update(self, gesture: str | None, metrics: GestureMetrics, now_ms: int) -> Action | None:
         if self.state in {AppState.SUSPENDED, AppState.FAULT, AppState.CALIBRATING, AppState.BOOT}:
+            return None
+
+        # Held volume actions repeat with a progressively shorter interval:
+        # long pause between the first two, then faster while still held.
+        if (
+            self.episode is not None
+            and self.episode.armed
+            and gesture == self.episode.name
+            and self._repeat_action
+        ):
+            if self.state == AppState.COOLDOWN and now_ms >= self._cooldown_until_ms:
+                self.state = AppState.ACTIVE
+            if now_ms >= self._repeat_next_ms:
+                action = self.mapper.resolve(gesture)
+                if action is not None and self.executor.execute(action):
+                    self._repeat_count += 1
+                    delays = (900, 600, 400, 300, 250)
+                    delay = delays[min(self._repeat_count, len(delays) - 1)]
+                    self._repeat_next_ms = now_ms + delay
+                    return action
             return None
 
         if self.state == AppState.COOLDOWN:
@@ -183,6 +209,8 @@ class StateMachine:
             return None
 
         dwell = dwell_for(gesture, self.settings.dwell_ms)
+        if metrics.fast_motion and metrics.confidence >= 0.9:
+            dwell = min(dwell, 70)
         if now_ms - self.episode.start_ms >= dwell:
             return self._fire(now_ms, metrics)
         return None
@@ -233,6 +261,10 @@ class StateMachine:
         self.episode.armed = True
         if action.action != "scroll":
             self._latched_gesture = gesture
+        if action.action in {"volume_up", "volume_down"}:
+            self._repeat_action = action.action
+            self._repeat_next_ms = now_ms + 900
+            self._repeat_count = 0
         if gesture != "fist":
             self._suppress_fist = True
         self.episode.last_fire_ms = now_ms
@@ -250,5 +282,6 @@ class StateMachine:
 
     def _end_episode(self) -> None:
         self.episode = None
+        self._repeat_action = None
         if self.state == AppState.EPISODE:
             self.state = AppState.ACTIVE
