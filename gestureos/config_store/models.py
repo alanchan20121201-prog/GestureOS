@@ -49,6 +49,7 @@ class Settings(BaseModel):
     compact_debug: bool = False
     practice_mode: bool = False
     input_mode: Literal["hand", "face", "eye"] = "hand"
+    camera_fps: int = Field(default=30, ge=15, le=120)
     show_orb: bool = True
     mirror: bool = True
 

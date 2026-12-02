@@ -515,6 +515,13 @@ class SettingsPages(QWidget):
         self._resolution.setCurrentIndex(index if index >= 0 else 0)
         device_form.addRow("分辨率", self._field(self._resolution, 200))
 
+        self._camera_fps = QSpinBox()
+        self._camera_fps.setRange(15, 120)
+        self._camera_fps.setValue(settings.camera_fps)
+        self._camera_fps.setSuffix(" fps")
+        self._camera_fps.setToolTip("若摄像头支持，60fps 可把帧间隔从 33ms 降到 16ms；不支持会自动降回 30fps")
+        device_form.addRow("目标帧率", self._field(self._camera_fps, 160))
+
         device_card, device_layout = self._card("设备")
         device_layout.addLayout(device_form)
         layout.addWidget(device_card)
@@ -702,6 +709,7 @@ class SettingsPages(QWidget):
 
         settings.camera_index = self._camera_index.value()
         settings.camera_backend = self._backend.currentData()
+        settings.camera_fps = self._camera_fps.value()
         settings.show_preview = self._show_preview.isChecked()
         settings.low_latency_exposure = self._low_exposure.isChecked()
         width_text, height_text = str(self._resolution.currentData()).split("x")

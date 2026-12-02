@@ -49,16 +49,35 @@ class HandTracker:
             from mediapipe.tasks import python as mp_python
             from mediapipe.tasks.python import vision
 
-            base_options = mp_python.BaseOptions(model_asset_path=str(model))
-            options = vision.HandLandmarkerOptions(
-                base_options=base_options,
-                running_mode=vision.RunningMode.VIDEO,
-                num_hands=self._max_hands,
-                min_hand_detection_confidence=0.5,
-                min_hand_presence_confidence=0.5,
-                min_tracking_confidence=0.5,
-            )
-            self._landmarker = vision.HandLandmarker.create_from_options(options)
+            def build(delegate):
+                kwargs = {"model_asset_path": str(model)}
+                if delegate is not None:
+                    kwargs["delegate"] = delegate
+                base_options = mp_python.BaseOptions(**kwargs)
+                return vision.HandLandmarkerOptions(
+                    base_options=base_options,
+                    running_mode=vision.RunningMode.VIDEO,
+                    num_hands=self._max_hands,
+                    min_hand_detection_confidence=0.5,
+                    min_hand_presence_confidence=0.5,
+                    min_tracking_confidence=0.5,
+                )
+
+            delegate = None
+            try:
+                delegate = mp_python.BaseOptions.Delegate.GPU
+            except Exception:
+                pass
+            try:
+                self._landmarker = vision.HandLandmarker.create_from_options(
+                    build(delegate)
+                )
+                logger.info("HandLandmarker GPU delegate enabled")
+            except Exception:
+                self._landmarker = vision.HandLandmarker.create_from_options(
+                    build(None)
+                )
+                logger.info("HandLandmarker using CPU delegate")
             logger.info("HandLandmarker ready (max_hands={})", self._max_hands)
         except Exception as exc:  # pragma: no cover - depends on local install
             raise RuntimeError(f"MediaPipe 初始化失败：{exc}") from exc

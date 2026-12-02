@@ -640,6 +640,7 @@ class GestureEngine:
             self.settings.camera_height,
             backend=self.settings.camera_backend,
             low_latency_exposure=self.settings.low_latency_exposure,
+            fps=self.settings.camera_fps,
         )
         self._camera = camera
         had_error = False

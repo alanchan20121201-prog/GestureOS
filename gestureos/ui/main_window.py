@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import time
 import zipfile
+
+import numpy as np
 from datetime import datetime
 from pathlib import Path
 
@@ -73,6 +75,9 @@ class PreviewWidget(QWidget):
         self._compact = False
         self._practice = False
         self._debug_payload: dict | None = None
+        self._skel_points: np.ndarray | None = None
+        self._skel_vel: np.ndarray | None = None
+        self._skel_ts = 0.0
 
     def set_active(self, active: bool) -> None:
         self._active = bool(active)
@@ -102,8 +107,44 @@ class PreviewWidget(QWidget):
     def debug_enabled(self) -> bool:
         return self._debug_enabled
 
+    def _update_skeleton_state(self, payload: dict | None) -> None:
+        points = payload.get("landmarks") if payload else None
+        if points is None or len(points) < 21:
+            self._skel_points = None
+            self._skel_vel = None
+            return
+        arr = np.asarray(points, dtype=float)[:, :2]
+        now = time.perf_counter()
+        if self._skel_points is None or self._skel_points.shape != arr.shape:
+            self._skel_points = arr
+            self._skel_vel = np.zeros_like(arr)
+            self._skel_ts = now
+            return
+        dt = max(now - self._skel_ts, 1e-3)
+        velocity = (arr - self._skel_points) / dt
+        alpha, beta = 0.75, 0.35
+        self._skel_points = self._skel_points + alpha * (arr - self._skel_points)
+        self._skel_vel = self._skel_vel + beta * (velocity - self._skel_vel)
+        self._skel_ts = now
+
+    def tick_skeleton(self) -> None:
+        """60Hz interpolation so the overlay follows the hand smoothly."""
+        if self._skel_points is None or self._skel_vel is None:
+            return
+        now = time.perf_counter()
+        dt = min(max(now - self._skel_ts, 0.0), 0.05)
+        predicted = self._skel_points + self._skel_vel * dt
+        offset = predicted - self._skel_points
+        norm = float(np.linalg.norm(offset, axis=1).max())
+        if norm > 0.03:
+            predicted = self._skel_points + offset * (0.03 / norm)
+        self._skel_points = predicted
+        self._skel_ts = now
+        self.update()
+
     def set_debug(self, payload: dict | None) -> None:
         self._debug_payload = payload
+        self._update_skeleton_state(payload)
         self.update()
 
     def set_frame(self, frame) -> None:
@@ -206,7 +247,11 @@ class PreviewWidget(QWidget):
         payload = self._debug_payload
         if not payload or self._image_rect.isEmpty():
             return
-        landmarks = payload.get("landmarks")
+        landmarks = (
+            self._skel_points
+            if self._skel_points is not None
+            else payload.get("landmarks")
+        )
         if landmarks is None or len(landmarks) < 21:
             return
         painter.save()

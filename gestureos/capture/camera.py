@@ -16,6 +16,7 @@ class CameraSource:
         height: int = 480,
         backend: str = "auto",
         low_latency_exposure: bool = False,
+        fps: int = 30,
     ) -> None:
         self.index = index
         self.width = width
@@ -23,6 +24,7 @@ class CameraSource:
         self.backend = backend
         self._capture: cv2.VideoCapture | None = None
         self.low_latency_exposure = low_latency_exposure
+        self.fps = fps
         self.backend_name = "unknown"
         self.open_ms = 0.0
 
@@ -69,6 +71,15 @@ class CameraSource:
             capture.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
             capture.set(cv2.CAP_PROP_FPS, 30)
             try:
+                if self.fps > 30:
+                    reported = float(capture.get(cv2.CAP_PROP_FPS) or 0)
+                    if reported >= self.fps * 0.9:
+                        capture.set(cv2.CAP_PROP_FPS, float(self.fps))
+                    else:
+                        logger.warning(
+                            "Camera reports {}fps, cannot use {}fps; keeping default",
+                            reported, self.fps,
+                        )
                 capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
             except Exception:
                 pass

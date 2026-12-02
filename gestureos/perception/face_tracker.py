@@ -24,14 +24,24 @@ class FaceTracker:
         import mediapipe as mp
         from mediapipe.tasks.python import vision
 
-        options = vision.FaceLandmarkerOptions(
-            base_options=mp.tasks.BaseOptions(model_asset_path=model_path),
-            running_mode=vision.RunningMode.VIDEO,
-            num_faces=num_faces,
-            output_face_blendshapes=True,
-            output_facial_transformation_matrixes=False,
-        )
-        self._landmarker = vision.FaceLandmarker.create_from_options(options)
+        def build(delegate):
+            kwargs = {"model_asset_path": model_path}
+            if delegate is not None:
+                kwargs["delegate"] = delegate
+            return vision.FaceLandmarkerOptions(
+                base_options=mp.tasks.BaseOptions(**kwargs),
+                running_mode=vision.RunningMode.VIDEO,
+                num_faces=num_faces,
+                output_face_blendshapes=True,
+                output_facial_transformation_matrixes=False,
+            )
+
+        try:
+            self._landmarker = vision.FaceLandmarker.create_from_options(
+                build(mp.tasks.BaseOptions.Delegate.GPU)
+            )
+        except Exception:
+            self._landmarker = vision.FaceLandmarker.create_from_options(build(None))
         self._last_ts = 0
 
     def close(self) -> None:

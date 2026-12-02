@@ -1061,3 +1061,101 @@ UNLOCKED / LOCKED / GRACE（2s）/ RELEASED。
 
 - 81 个单元测试通过；`action_check.py` 18/18；`selfcheck.py` 12/12；完整应用启动与 7 页巡检正常。
 - 注意：主观跟手程度仍须真人验证；若仍不足，下一步才上 C 方案（光流桥接 / LIVE_STREAM / 指针加速关闭）。
+
+---
+
+## 39. 低延迟/高精度交接文档（给用户或其他 AI）
+
+### 39.1 目标与硬约束
+
+- 目标：骨架跟手、鼠标跟手、高精度识别；主观延迟越低越好。
+- 用户愿意考虑换语言/重写，但必须先评估可行性。
+- 物理下限：30fps 摄像头每 33ms 才有一帧真实画面；软件不能凭空知道两帧之间的手位置，只能预测。低于 30ms 需要 60fps 摄像头。
+- 当前平台：Windows 11，Python 3.12 + PySide6 6.x + OpenCV + MediaPipe Tasks 1.2.3（LiteRT XNNPACK CPU）+ 自训 MLP/KNN。
+
+### 39.2 实测基线（不是猜测）
+
+- 采集→推理完成帧龄：p50 6ms、p95 14ms。
+- MediaPipe 单帧推理：~11ms。
+- 摄像头：MSMF 30fps；DSHOW 10fps（不可用）。
+- 用户主观仍是「先跑掉、几十/几百毫秒后追回」。
+- 结论：瓶颈**不在 Python 语言本身**，而在平滑/预测策略、鼠标系统加速、画面与骨架不同帧、以及 33ms 帧间隔。
+
+### 39.3 架构地图（改动入口）
+
+- `gestureos/app/engine.py`：采集线程、推理线程、游标泵、捏合/点击、模式分发。
+- `gestureos/perception/hand_tracker.py`：MediaPipe HandLandmarker、track 匹配、OneEuro 平滑。
+- `gestureos/perception/smoothing.py`：OneEuro。
+- `gestureos/perception/face_tracker.py`：Face Landmarker（面/眼模式）。
+- `gestureos/recognition/geometric.py`：手势分类（静态/动态/几何否决）。
+- `gestureos/ui/main_window.py`：预览、骨架绘制、调试面板、帧序号丢弃。
+- `gestureos/app/main.py`：Bridge、60Hz 游标 QTimer、模式切换。
+- `gestureos/execution/mouse.py` / `executor.py`：鼠标相对移动。
+- `scripts/selfcheck.py` / `scripts/action_check.py`：回归检查。
+
+### 39.4 已做且不要重复
+
+- 已移除鼠标 EMA 与固定前推；改为 60Hz QTimer + alpha-beta 预测（`engine.pump_cursor()` / `_update_cursor_target()`）。
+- 手可见/捏合强制 30fps；帧级运动检测瞬时提频。
+- 预览帧与 debug 携带同一 seq，旧骨架丢弃。
+- 跟踪器带速度预测匹配。
+- OneEuro 3.5/0.03；低延迟曝光默认开启。
+- 三种模式（手/面/眼）已实现；场景、练习模式、诊断包、悬浮球开关已实现。
+
+### 39.5 为什么不换语言重写
+
+- C++ 重写可把推理从 11ms 降到约 5–8ms，但要重写 UI、配置、训练、自定义模型推理、托盘/悬浮球、三模式等全部功能；风险远大于收益。
+- Rust/C# 的 MediaPipe 绑定在 Windows 上更不成熟。
+- 真正造成主观延迟的不是 Python 解释器，而是 33ms 帧间隔 + OS 指针加速 + 预测策略。换语言不会解决这些。
+- 建议：先在 Python 内做完 C 方案；若仍不达标，再考虑只把热路径（推理/光流）做成 C++ 扩展，而不是全量重写。
+
+### 39.6 C 方案（推荐下一步，全部可在 Python 内完成）
+
+1. **MediaPipe GPU delegate**：在 `BaseOptions` 试 `delegate=GPU`；若 Windows 可用，推理 11ms→约 4ms；不可用则自动回退 CPU。改动点：`hand_tracker.py` / `face_tracker.py`。
+2. **光流桥接**：采集线程在两次推理之间用 Lucas-Kanade 跟踪掌心 5 点，30fps 更新游标目标；推理结果只做低速校正。改动点：`engine.py` 采集循环 + 新模块 `perception/optflow.py`。
+3. **LIVE_STREAM 异步推理**：MediaPipe Tasks 改 `RunningMode.LIVE_STREAM`，采集线程直接 `detect_async()`，回调里更新状态；省掉邮箱轮询与线程调度。改动点：`hand_tracker.py`、`engine.py`。
+4. **关闭 Windows 指针加速（需用户同意）**：拖动期间 `SystemParametersInfo(SPI_GETMOUSE)` 保存，`SPI_SETMOUSE` 设 {0,0,0}，结束/退出恢复。这是最直接消除「跑掉再追回」的办法，但是全局设置，必须征得同意。
+5. **60Hz 骨架渲染**：主窗口 QTimer 用与游标相同的 alpha-beta 状态插值骨架，让骨架也 60Hz 更新（现在 30Hz）。改动点：`main_window.py` 的 `set_debug` + paint。
+6. **高帧率摄像头模式**：若设备支持 640×480@60fps，新增设置切换，帧间隔 33→16ms。
+7. **精度**：重训用当前 350ms 裁剪样本；保留按类别置信度下限；补 OK/张掌几何否决。
+
+### 39.7 验收标准
+
+- 调试面板「帧龄」p95 < 20ms；推理单帧 < 8ms（GPU 可用时）。
+- 快速左右甩手后，骨架与鼠标无可见过冲回拉。
+- `action_check.py` 18/18、`selfcheck.py` 12/12、81+ 单元测试通过。
+- 真人主观：手停鼠标停、手动手标动，无明显「先跑再追」。
+
+### 39.8 已知坑（必须遵守）
+
+- MSMF 同进程第二个 VideoCapture 句柄可能打开但不出帧；自检探测要放子进程，引擎内不要同时开两个句柄。
+- PyInstaller 必须打到全新 `dist_vN`/`build_vN` 目录，且 `--add-data` 用绝对路径；大文件不要 git commit（GitHub 100MB 限制）。
+- 打包需包含 `models/hand_landmarker.task` 与 `models/face_landmarker.task`，以及 `gestureos/ui/assets`。
+- 单实例锁用 PID 文件，24 小时以上视为陈旧；测试残留进程会占摄像头，导致自检误报。
+- 退出时 `ActionExecutor.shutdown(wait=True)`，避免截图半写。
+
+---
+
+## 40. C 方案安全子集（2026-12-02）
+
+用户未选路，按安全优先实施 C 方案中不碰全局设置的 3 项，并解释原因。
+
+### 40.1 为什么这样做
+
+- GPU delegate：实测推理 11ms 是除 33ms 帧间隔外最大可压缩项；GPU 失败可回退 CPU，风险最低。
+- 60Hz 骨架：骨架原本 30Hz 且画在旧帧上，主观上像「跟不上」；纯显示层插值，不改识别。
+- 60fps 摄像头：唯一能真正降低物理帧间隔的办法；做成可选，且只在摄像头自报支持时应用，不支持自动保持 30fps。
+- 不做指针加速关闭：需临时改 Windows 全局设置，用户未明确同意。
+- 不做光流/LIVE_STREAM：收益中等但动采集/推理核心线程，出错会抖或丢帧，留待实测不足再上。
+
+### 40.2 实施
+
+- `HandTracker` / `FaceTracker` 优先用 GPU delegate，异常自动回退 CPU。
+- `Settings.camera_fps`，摄像头页可设；`CameraSource.open()` 仅在设备报告支持 >30fps 时才 set，否则警告并保持默认。
+- `PreviewWidget` 用 alpha-beta 每 16ms 插值骨架点；MainWindow QTimer 驱动；旧 seq 仍丢弃。
+
+### 40.3 验证与结果
+
+- GPU 在本机不可用，自动回退 CPU（日志确认），无崩溃。
+- 摄像头 60fps 请求被正确识别为不支持并回退 30fps（日志确认，仍有帧）。
+- 81 单测、action_check 18/18、selfcheck 12/12 通过。
