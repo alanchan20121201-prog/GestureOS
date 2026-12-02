@@ -105,9 +105,12 @@ def check_swipe_direction() -> None:
                 moved[:, 1] -= 0.35 * index
             else:
                 moved[:, 1] += 0.35 * index
-            label, _ = classifier.classify(
+            current, _ = classifier.classify(
                 replace(hand, landmarks=moved), 1000 + index * 33
             )
+            if current in {"swipe_left", "swipe_right", "point_up", "point_down"}:
+                label = current
+                break
         check(f"方向识别 {name}", label in {"swipe_left", "swipe_right", "point_up", "point_down"}, f"标签 {label}")
 
 

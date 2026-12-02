@@ -50,6 +50,7 @@ class GestureMetrics:
     open_score: float = 0.0
     source: str = "builtin"  # "builtin" | "custom"
     fast_motion: bool = False
+    gesture_source: str = "hand"
 
 
 @dataclass(slots=True)

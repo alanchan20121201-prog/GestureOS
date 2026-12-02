@@ -125,12 +125,18 @@ class SettingsPages(QWidget):
         inner_layout.addLayout(row)
 
         self._gesture_checks: dict[str, QCheckBox] = {}
-        groups = (
-            ("控制手势", "唤醒与主控", "control"),
-            ("动态手势", "快速动作，触发一次", "dynamic"),
-            ("静态手势", "保持姿势完成动作", "static"),
-            ("数字手势", "可选，默认让位给食指/剪刀手", "number"),
-        )
+        mode = self.config.settings.input_mode
+        if mode == "face":
+            groups = (("面部手势", "微笑 / 张嘴 / 扬眉", "face"),)
+        elif mode == "eye":
+            groups = (("眼部手势", "眨眼 / 单眼 / 视线方向", "eye"),)
+        else:
+            groups = (
+                ("控制手势", "唤醒与主控", "control"),
+                ("动态手势", "快速动作，触发一次", "dynamic"),
+                ("静态手势", "保持姿势完成动作", "static"),
+                ("数字手势", "可选，默认让位给食指/剪刀手", "number"),
+            )
         for title, subtitle, family in groups:
             items = [(gid, item) for gid, item in GESTURES.items() if item.family == family]
             if family == "number" and not self.config.settings.prefer_number_gestures:
@@ -168,7 +174,13 @@ class SettingsPages(QWidget):
     # ---------------------------------------------------------------- bindings
     def _build_bindings_page(self) -> QWidget:
         page = QWidget()
-        layout = QVBoxLayout(page)
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        inner = QWidget()
+        inner.setMinimumWidth(760)
+        layout = QVBoxLayout(inner)
         layout.setContentsMargins(0, 0, 0, 0)
         tip = QLabel(
             "每一行是一条「手势 → 动作」绑定。参数使用 JSON，例如快捷键 "
@@ -194,6 +206,7 @@ class SettingsPages(QWidget):
         self._table.setShowGrid(False)
         self._table.setAlternatingRowColors(True)
         self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._table.setMinimumHeight(420)
         layout.addWidget(self._table, 1)
 
         hints = QLabel(
@@ -233,6 +246,8 @@ class SettingsPages(QWidget):
         scene_row.addWidget(save_scene)
         scene_row.addWidget(load_scene)
         layout.addLayout(scene_row)
+        scroll.setWidget(inner)
+        outer.addWidget(scroll)
         return page
 
     def _append_binding_row(self, binding: Binding) -> None:
@@ -664,6 +679,9 @@ class SettingsPages(QWidget):
         self._practice_mode = QCheckBox("练习模式（调试面板显示各手势是否达标）")
         self._practice_mode.setChecked(self.config.settings.practice_mode)
         display_layout.addWidget(self._practice_mode)
+        self._show_orb = QCheckBox("显示悬浮球")
+        self._show_orb.setChecked(self.config.settings.show_orb)
+        display_layout.addWidget(self._show_orb)
         layout.addWidget(display_card)
 
         layout.addStretch(1)
@@ -703,9 +721,15 @@ class SettingsPages(QWidget):
         settings.enable_sound = self._enable_sound.isChecked()
         settings.compact_debug = self._compact_debug.isChecked()
         settings.practice_mode = self._practice_mode.isChecked()
+        settings.show_orb = self._show_orb.isChecked()
         self._model_tab.apply_to(settings)
 
         enabled = [gid for gid, checkbox in self._gesture_checks.items() if checkbox.isChecked()]
+        # Gestures hidden by the current input mode must keep their previous
+        # enabled state instead of being silently switched off on save.
+        for gid in self.config.enabled_gestures:
+            if gid not in self._gesture_checks and gid not in enabled:
+                enabled.append(gid)
 
         bindings: list[Binding] = []
         for row in range(self._table.rowCount()):

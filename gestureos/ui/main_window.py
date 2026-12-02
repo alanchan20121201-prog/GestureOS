@@ -16,6 +16,7 @@ from PySide6.QtGui import (
     QPen,
 )
 from PySide6.QtWidgets import (
+    QComboBox,
     QApplication,
     QCheckBox,
     QFileDialog,
@@ -210,16 +211,18 @@ class PreviewWidget(QWidget):
             return
         painter.save()
         painter.setClipRect(self._image_rect)
-        painter.setPen(QPen(QColor(29, 158, 117, 220), 2))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        for start, end in HAND_CONNECTIONS:
-            painter.drawLine(
-                self._to_screen(landmarks[start], self._image_rect),
-                self._to_screen(landmarks[end], self._image_rect),
-            )
+        if payload.get("mode") not in {"face", "eye"}:
+            painter.setPen(QPen(QColor(29, 158, 117, 220), 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            for start, end in HAND_CONNECTIONS:
+                painter.drawLine(
+                    self._to_screen(landmarks[start], self._image_rect),
+                    self._to_screen(landmarks[end], self._image_rect),
+                )
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(255, 255, 255, 230))
-        for index in range(21):
+        count = 21 if payload.get("mode") not in {"face", "eye"} else len(landmarks)
+        for index in range(count):
             point = self._to_screen(landmarks[index], self._image_rect)
             radius = 3.5 if index in (4, 8, 12, 16, 20) else 2.5
             painter.drawEllipse(point, radius, radius)
@@ -487,6 +490,8 @@ class DashboardPage(QWidget):
 class MainWindow(QMainWindow):
     """The full application window: navigation, live preview and settings."""
 
+    mode_changed = Signal(str)
+
     def __init__(
         self,
         config: AppConfig,
@@ -554,6 +559,14 @@ class MainWindow(QMainWindow):
         self._page_title.setStyleSheet("font-size: 16px; font-weight: 600;")
         layout.addWidget(self._page_title)
         layout.addStretch(1)
+        self._mode_combo = QComboBox()
+        for label, value in (("手部", "hand"), ("面部", "face"), ("眼部", "eye")):
+            self._mode_combo.addItem(label, value)
+        self._mode_combo.setToolTip("随时切换：手部 / 面部 / 眼部识别")
+        self._mode_combo.currentIndexChanged.connect(
+            lambda: self.mode_changed.emit(self._mode_combo.currentData())
+        )
+        layout.addWidget(self._mode_combo)
 
         self._state_chip = QLabel("● 启动中")
         self._state_chip.setObjectName("Chip")
@@ -886,6 +899,9 @@ class MainWindow(QMainWindow):
             self._terminal.append_event(message)
 
     def apply_config(self, config: AppConfig) -> None:
+        index = self._mode_combo.findData(config.settings.input_mode)
+        if index >= 0:
+            self._mode_combo.setCurrentIndex(index)
         self.config = config
         self._preview_on = bool(config.settings.show_preview)
         if self._dashboard is not None:

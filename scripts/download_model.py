@@ -8,6 +8,10 @@ URL = (
     "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
     "hand_landmarker/float16/1/hand_landmarker.task"
 )
+FACE_URL = (
+    "https://storage.googleapis.com/mediapipe-models/face_landmarker/"
+    "face_landmarker/float16/1/face_landmarker.task"
+)
 
 
 def main() -> int:
@@ -46,6 +50,11 @@ def main() -> int:
         target.unlink(missing_ok=True)
         return 1
     print(f"Done: {size / 1e6:.1f} MB")
+    face = target.parent / "face_landmarker.task"
+    if not face.exists():
+        print(f"Downloading face_landmarker.task -> {face}")
+        urllib.request.urlretrieve(FACE_URL, face)
+        print(f"Done: {face.stat().st_size / 1e6:.1f} MB")
     return 0
 
 

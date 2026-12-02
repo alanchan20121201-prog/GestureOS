@@ -21,6 +21,7 @@ from gestureos.decision.state_machine import StateMachine
 from gestureos.execution.executor import ActionExecutor
 from gestureos.perception.features import extract
 from gestureos.perception.hand_tracker import HandTracker
+from gestureos.perception.face_tracker import FaceTracker
 from gestureos.performance import profile_for
 from gestureos.recognition.custom_model import CustomModel, default_model_path, normalize_landmarks
 from gestureos.recognition.geometric import GestureClassifier, robust_open_score
@@ -79,6 +80,7 @@ class GestureEngine:
         self._pinch_released_ms = 0
         self._pinch_missing_since_ms = 0
         self._open_since_ms = 0
+        self._open_anchor: tuple[float, float] | None = None
         self._motion_boost_until = 0.0
         self._motion_prev: object | None = None
         self._drag_velocity = (0.0, 0.0)
@@ -105,6 +107,8 @@ class GestureEngine:
         self._collect_start_ms = 0
 
         self._tracker: HandTracker | None = None
+        self._face_tracker: FaceTracker | None = None
+        self._face_mode = ""
         self._tracker_key: tuple | None = None
         self._mirror = self.settings.mirror
 
@@ -211,18 +215,27 @@ class GestureEngine:
             try:
                 from gestureos.perception.features import extract
 
-                openness = (
-                    extract(observation).openness
-                    if observation is not None
-                    else 0.0
-                )
+                features = extract(observation) if observation is not None else None
             except Exception:
-                openness = 0.0
-            if openness >= 0.45:
-                if self._open_since_ms == 0:
+                features = None
+            # A real release: thumb clearly separated OR fingers visibly open.
+            clear_release = bool(features and features.openness >= 0.30)
+            if clear_release and observation is not None:
+                point = self._drag_point(observation)
+                if self._open_anchor is None:
+                    self._open_anchor = point
+                moved = abs(point[0] - self._open_anchor[0]) + abs(
+                    point[1] - self._open_anchor[1]
+                )
+                if moved > 0.015:
+                    # Hand still travelling back: wait until it settles.
+                    self._open_since_ms = 0
+                    self._open_anchor = point
+                elif self._open_since_ms == 0:
                     self._open_since_ms = now_ms
             else:
                 self._open_since_ms = 0
+                self._open_anchor = None
             if self._pinch_active:
                 if self._pinch_missing_since_ms == 0:
                     self._pinch_missing_since_ms = now_ms
@@ -259,16 +272,18 @@ class GestureEngine:
             self._drag_prev_delta = (0.0, 0.0)
             self._drag_velocity = (0.0, 0.0)
             self._open_since_ms = 0
+            self._open_anchor = None
             self._emit_message("捏合：移动=拖动，快速松开=点击")
             # Leave and touch again quickly: this is the user's click gesture,
             # so fire on the re-touch instead of waiting for another release.
             if (
                 self._pinch_released_ms
                 and 0 <= now_ms - self._pinch_released_ms <= 350
-                and now_ms - self._last_click_ms >= 250
+                and now_ms - self._last_click_ms >= 600
             ):
                 self._emit_click(now_ms)
                 self._pinch_released_ms = 0
+                self._pinch_guard_until_ms = now_ms + 500
             return
 
         moved = abs(cx - self._pinch_anchor[0]) + abs(cy - self._pinch_anchor[1])
@@ -457,6 +472,7 @@ class GestureEngine:
                     "metrics": metrics,
                     "latency_ms": self._inference_ms,
                     "gesture_history": list(self._gesture_history),
+                    "mode": self.settings.input_mode,
                     "backend": getattr(self, "_camera", None).backend_name if getattr(self, "_camera", None) else "unknown",
                     "capture_fps": self._capture_fps,
                     "frame_age_ms": (time.perf_counter() - self._frame_captured_at) * 1000.0
@@ -706,6 +722,13 @@ class GestureEngine:
 
                 started = time.perf_counter()
                 now_ms = int(time.monotonic() * 1000)
+                if self.settings.input_mode in {"face", "eye"}:
+                    try:
+                        self._ensure_tracker()
+                        self._process_face_frame(frame, now_ms, started)
+                    except Exception:
+                        logger.exception("Face tracking failed")
+                    continue
                 try:
                     infer_frame = frame
                     if frame.shape[1] > 480 or frame.shape[0] > 360:
@@ -817,8 +840,56 @@ class GestureEngine:
             if self._tracker is not None:
                 self._tracker.close()
                 self._tracker = None
+            if self._face_tracker is not None:
+                self._face_tracker.close()
+                self._face_tracker = None
+
+    def _process_face_frame(self, frame, now_ms: int, started: float) -> None:
+        mode = self.settings.input_mode
+        tracker = self._face_tracker
+        if tracker is None:
+            return
+        if frame.shape[1] > 480 or frame.shape[0] > 360:
+            import cv2
+
+            frame = cv2.resize(frame, (480, 360), interpolation=cv2.INTER_AREA)
+        label, metrics, observation = tracker.process(frame, mode)
+        if observation is None:
+            self.fsm.on_hand_lost()
+            self._inference_ms = (time.perf_counter() - started) * 1000.0
+            self._emit_status(None, None, 0.0, 0, "未检测到面部")
+            self._emit_debug(None, None, None)
+            self._update_fps()
+            return
+        self._gesture_history.append(
+            (time.strftime("%H:%M:%S"), label or "-", round(metrics.confidence, 2))
+        )
+        action = self.fsm.update(label, metrics, now_ms)
+        self._inference_ms = (time.perf_counter() - started) * 1000.0
+        self._emit_status(
+            label,
+            action.action if action else None,
+            metrics.confidence,
+            0,
+            "",
+            gesture_label=gesture_name(label) if label else None,
+        )
+        self._emit_debug(observation, label, metrics, [])
+        self._update_fps()
 
     def _ensure_tracker(self) -> None:
+        mode = self.settings.input_mode
+        if mode in {"face", "eye"}:
+            if self._face_tracker is not None and self._face_mode == mode:
+                return
+            if self._face_tracker is not None:
+                self._face_tracker.close()
+            model = Path(project_root()) / "models" / "face_landmarker.task"
+            if not model.is_file():
+                raise RuntimeError("缺少面部模型，请运行 scripts/download_model.py")
+            self._face_tracker = FaceTracker(str(model))
+            self._face_mode = mode
+            return
         desired_hands = self.settings.max_hands if self.settings.multi_person else 1
         retention = 2.0
         if self.settings.auto_reacquire and not self.settings.multi_person:

@@ -48,6 +48,8 @@ class Settings(BaseModel):
     low_latency_exposure: bool = False
     compact_debug: bool = False
     practice_mode: bool = False
+    input_mode: Literal["hand", "face", "eye"] = "hand"
+    show_orb: bool = True
     mirror: bool = True
 
     screenshot_dir: str = ""

@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 from gestureos.app.engine import GestureEngine
 from gestureos.app.single_instance import SingleInstance
 from gestureos.config_store.models import AppConfig
-from gestureos.config_store.store import load_config, project_root
+from gestureos.config_store.store import load_config, project_root, save_config
 from gestureos.types import Status
 from gestureos.ui.main_window import MainWindow
 from gestureos.ui.orb import OrbWindow
@@ -64,6 +64,7 @@ class GestureOSApp(QObject):
             self.open_terminal,
         )
 
+        self.window.mode_changed.connect(self._on_input_mode)
         self.bridge.status.connect(self.window.apply_status)
         self.bridge.status.connect(self.orb.apply_status)
         self.bridge.status.connect(self.tray.update_status)
@@ -90,7 +91,8 @@ class GestureOSApp(QObject):
 
     def start(self) -> None:
         self.tray.show()
-        self.orb.show()
+        if self.config.settings.show_orb:
+            self.orb.show()
         if self.config.settings.show_window_on_start:
             self.open_window()
         else:
@@ -139,10 +141,20 @@ class GestureOSApp(QObject):
                 "GestureOS", "主窗口已隐藏。双击悬浮球或托盘图标可重新打开。"
             )
 
+    def _on_input_mode(self, mode: str) -> None:
+        labels = {"hand": "手部", "face": "面部", "eye": "眼部"}
+        self.config.settings.input_mode = mode
+        save_config(self.config)
+        self.engine.reload(self.config)
+        self.window.apply_config(self.config)
+        self.orb.setVisible(self.config.settings.show_orb)
+        self.tray.show_message("GestureOS", f"已切换到{labels.get(mode, mode)}识别模式")
+
     def _on_config_saved(self, config: AppConfig) -> None:
         self.config = config
         self.engine.reload(config)
         self.window.apply_config(config)
+        self.orb.setVisible(config.settings.show_orb)
         self.tray.show_message("GestureOS", "设置已保存并立即生效。")
 
     def _on_message(self, message: str) -> None:

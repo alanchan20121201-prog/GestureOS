@@ -1002,3 +1002,32 @@ UNLOCKED / LOCKED / GRACE（2s）/ RELEASED。
 - 修复后重新用 PyInstaller 打包：`dist_v2/GestureOS.exe`（158MB）。
 - 已覆盖本机 `%LOCALAPPDATA%/Programs/GestureOS/GestureOS.exe`。
 - GitHub Release `v1.0.0` 的 `GestureOS.exe` 已用 `--clobber` 更新为修复版。
+
+---
+
+## 37. 三模式识别：手 / 面 / 眼（2026-12-02）
+
+### 37.1 架构
+
+- `Settings.input_mode: hand|face|eye`。顶栏下拉随时切换，`GestureOSApp._on_input_mode()` 立即保存并 `engine.reload()`。
+- 面部模型：`models/face_landmarker.task`（MediaPipe Face Landmarker，478 点 + blendshapes + 虹膜）。
+- `perception/face_tracker.py`：同一个 FaceLandmarker 服务面部与眼部两种模式；`FaceTracker.classify()` 是纯规则函数，可单测。
+
+### 37.2 手势
+
+- 面部：微笑 `face_smile`、张嘴 `face_mouth_open`、扬眉 `face_brow_up`。
+- 眼部：眨眼 `eye_blink`、单眼 `eye_wink`、向左/右/上/下看 `eye_look_*`。
+- 新绑定默认存在但**禁用**，需在「绑定」页按需启用。
+- 手势库按当前模式只显示对应分组；保存时保留其他模式已启用的手势。
+
+### 37.3 用户反馈同步修复
+
+- 捏合点击：改用 `openness ≥0.30` 判定真实松开，且松开期间手需基本静止（位移 >1.5% 画面则重新计时）；点击冷却 250→600ms。
+- 回程误触：动态手势触发后 550ms 内不再输出动态手势，挥手回原位不会再滚动/翻页。
+- 小窗口：绑定页改为可滚动，表格最小高度 420、内容最小宽 760，避免文字与行重叠。
+- 悬浮球：设置页新增「显示悬浮球」开关，持久化到 `show_orb`；托盘仍可临时切换。
+
+### 37.4 验证
+
+- 81 个单元测试通过；`action_check.py` 18/18；`selfcheck.py` 12/12。
+- 面部模式真机启动 5 秒，FaceTracker 正常创建，无异常。

@@ -115,6 +115,15 @@
       "priority": 5,
       "require_confirm": false
     },
+    {"gesture": "face_smile", "action": "screenshot", "params": {"format": "png"}, "enabled": false, "cooldown_ms": 900, "priority": 5, "require_confirm": false},
+    {"gesture": "face_mouth_open", "action": "volume_up", "params": {}, "enabled": false, "cooldown_ms": 300, "priority": 5, "require_confirm": false},
+    {"gesture": "face_brow_up", "action": "volume_down", "params": {}, "enabled": false, "cooldown_ms": 300, "priority": 5, "require_confirm": false},
+    {"gesture": "eye_blink", "action": "click", "params": {"button": "left", "clicks": 1}, "enabled": false, "cooldown_ms": 400, "priority": 5, "require_confirm": false},
+    {"gesture": "eye_wink", "action": "screenshot", "params": {"format": "png"}, "enabled": false, "cooldown_ms": 900, "priority": 5, "require_confirm": false},
+    {"gesture": "eye_look_left", "action": "hotkey", "params": {"keys": ["pageup"]}, "enabled": false, "cooldown_ms": 400, "priority": 5, "require_confirm": false},
+    {"gesture": "eye_look_right", "action": "hotkey", "params": {"keys": ["pagedown"]}, "enabled": false, "cooldown_ms": 400, "priority": 5, "require_confirm": false},
+    {"gesture": "eye_look_up", "action": "scroll", "params": {"dy": 3, "dx": 0}, "enabled": false, "cooldown_ms": 0, "priority": 5, "require_confirm": false},
+    {"gesture": "eye_look_down", "action": "scroll", "params": {"dy": -3, "dx": 0}, "enabled": false, "cooldown_ms": 0, "priority": 5, "require_confirm": false},
     {
       "gesture": "thumb_down",
       "action": "volume_down",

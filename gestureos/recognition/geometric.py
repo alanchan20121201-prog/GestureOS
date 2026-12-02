@@ -55,6 +55,7 @@ class GestureClassifier:
 
     def reset(self) -> None:
         self._history.clear()
+        self._dynamic_block_until = 0
 
     def classify(
         self,
@@ -88,6 +89,9 @@ class GestureClassifier:
         # before the palm-facing gate: a fast wave may turn the palm sideways.
         dynamic = self._dynamic(history, features, now, metrics)
         if dynamic is not None:
+            # Suppress the return stroke: moving the hand back to its resting
+            # position must not fire the opposite gesture.
+            self._dynamic_block_until = now + 550
             history.clear()
             history.append(
                 _Sample(
@@ -150,6 +154,8 @@ class GestureClassifier:
         now: int,
         metrics: GestureMetrics,
     ) -> str | None:
+        if now < getattr(self, "_dynamic_block_until", 0):
+            return None
         if len(history) < 2:
             return None
 
