@@ -60,6 +60,7 @@ def test_drag_starts_after_hold_and_moves() -> None:
     assert fake.started == 1
 
     engine._update_pinch("pinch", _shift(hand, 0.08), 1300)
+    engine.pump_cursor()  # 60Hz pump performs the actual mouse movement
     assert fake.moves
     assert fake.moves[0][0] > 0
 

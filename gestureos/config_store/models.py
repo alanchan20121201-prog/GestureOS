@@ -45,7 +45,7 @@ class Settings(BaseModel):
     camera_height: int = 480
     camera_backend: Literal["auto", "msmf", "dshow"] = "auto"
     show_preview: bool = True
-    low_latency_exposure: bool = False
+    low_latency_exposure: bool = True
     compact_debug: bool = False
     practice_mode: bool = False
     input_mode: Literal["hand", "face", "eye"] = "hand"

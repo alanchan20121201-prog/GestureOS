@@ -31,6 +31,7 @@ class HandTracker:
         self._ts_ms = 0
         self._next_id = 1
         self._prev: dict[int, tuple[float, float, float, float]] = {}
+        self._velocity: dict[int, tuple[float, float]] = {}
         self._smoother = LandmarkSmoother()
         self._landmarker = None
         self._mp = None
@@ -99,6 +100,13 @@ class HandTracker:
             raw_scale = float(np.linalg.norm(landmarks[9, :2] - landmarks[0, :2]))
             track_id = self._match(centroid, raw_scale, used_prev, now_s)
             used_prev.add(track_id)
+            previous = self._prev.get(track_id)
+            if previous and now_s > previous[3]:
+                dt = now_s - previous[3]
+                self._velocity[track_id] = (
+                    (centroid[0] - previous[0]) / dt,
+                    (centroid[1] - previous[1]) / dt,
+                )
             self._prev[track_id] = (centroid[0], centroid[1], raw_scale, now_s)
 
             smooth = self._smoother(track_id, landmarks, now_s)
@@ -150,9 +158,13 @@ class HandTracker:
 
         best_id = -1
         best_score = 1e9
-        for track_id, (px, py, prev_scale, _seen) in self._prev.items():
+        for track_id, (px, py, prev_scale, seen) in self._prev.items():
             if track_id in used:
                 continue
+            vx, vy = self._velocity.get(track_id, (0.0, 0.0))
+            lead = min(now_s - seen, 0.12)
+            px += vx * lead
+            py += vy * lead
             dist = float(np.hypot(centroid[0] - px, centroid[1] - py))
             scale_penalty = abs(scale - prev_scale) / max(prev_scale, 1e-6)
             score = dist + 0.05 * scale_penalty
@@ -173,6 +185,7 @@ class HandTracker:
         for tid in stale:
             if tid not in active_ids:
                 self._prev.pop(tid, None)
+                self._velocity.pop(tid, None)
                 removed = True
         if removed:
             self._smoother.retain(set(self._prev))

@@ -26,7 +26,7 @@ class OneEuroFilter:
 
     __slots__ = ("min_cutoff", "beta", "d_cutoff", "_x", "_dx", "_t")
 
-    def __init__(self, min_cutoff: float = 2.5, beta: float = 0.02, d_cutoff: float = 1.0) -> None:
+    def __init__(self, min_cutoff: float = 3.5, beta: float = 0.03, d_cutoff: float = 1.0) -> None:
         self.min_cutoff = min_cutoff
         self.beta = beta
         self.d_cutoff = d_cutoff

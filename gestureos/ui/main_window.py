@@ -520,6 +520,7 @@ class MainWindow(QMainWindow):
         self._last_status: Status | None = None
         self._last_beep = 0.0
 
+        self._last_frame_seq = 0
         self.setWindowTitle("GestureOS · 抬手之间，万物可控")
         self.setWindowIcon(app_icon())
         self.resize(1120, 760)
@@ -881,12 +882,17 @@ class MainWindow(QMainWindow):
                 QApplication.beep()
 
     def set_frame(self, frame) -> None:
+        if isinstance(frame, tuple) and len(frame) == 2:
+            seq, frame = frame
+            self._last_frame_seq = seq
         if self._dashboard is not None:
             self._dashboard.preview.set_frame(frame)
         if self.engine is not None:
             self.engine.frame_consumed()
 
     def set_debug(self, payload) -> None:
+        if payload and payload.get("seq", 0) < self._last_frame_seq - 1:
+            return  # drop stale skeleton; never draw it on a newer frame
         if self._dashboard is not None:
             self._dashboard.preview.set_debug(payload)
 

@@ -80,6 +80,9 @@ class GestureOSApp(QObject):
         self._activation_timer = QTimer(self)
         self._activation_timer.timeout.connect(self._poll_activation)
         self._activation_timer.start(1000)
+        self._cursor_timer = QTimer(self)
+        self._cursor_timer.timeout.connect(self.engine.pump_cursor)
+        self._cursor_timer.start(16)
         # Open the camera early: MSMF VideoCapture may take 1-3s, overlapping
         # with any remaining startup work instead of blocking readiness.
         self.engine.start()

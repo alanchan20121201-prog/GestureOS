@@ -84,6 +84,14 @@ class GestureEngine:
         self._motion_boost_until = 0.0
         self._motion_prev: object | None = None
         self._drag_velocity = (0.0, 0.0)
+        self._cursor_lock = threading.Lock()
+        self._cursor_pos: tuple[float, float] | None = None
+        self._cursor_vel = (0.0, 0.0)
+        self._cursor_last: tuple[float, float] | None = None
+        self._cursor_ts = 0.0
+        self._last_target_seen = 0.0
+        self._frame_seq = 0
+        self._last_preview_seq = 0
         self._pinch_anchor = (0.0, 0.0)
         self._pinch_moved = 0.0
         self._last_click_ms = 0
@@ -193,6 +201,58 @@ class GestureEngine:
         palm = points[[0, 5, 9, 13, 17]].mean(axis=0)
         return float(palm[0]), float(palm[1])
 
+    def _update_cursor_target(self, cx: float, cy: float) -> None:
+        """Feed a raw landmark measurement into the 60Hz cursor predictor."""
+        now = time.perf_counter()
+        with self._cursor_lock:
+            if self._cursor_pos is None:
+                self._cursor_pos = (cx, cy)
+                self._cursor_last = (cx, cy)
+                self._cursor_vel = (0.0, 0.0)
+                self._cursor_ts = now
+                return
+            dt = max(now - self._cursor_ts, 1e-3)
+            px, py = self._cursor_pos
+            vx = (cx - px) / dt
+            vy = (cy - py) / dt
+            alpha, beta = 0.80, 0.40
+            self._cursor_pos = (px + alpha * (cx - px), py + alpha * (cy - py))
+            self._cursor_vel = (
+                self._cursor_vel[0] + beta * (vx - self._cursor_vel[0]),
+                self._cursor_vel[1] + beta * (vy - self._cursor_vel[1]),
+            )
+            self._cursor_ts = now
+
+    def pump_cursor(self) -> None:
+        """Called by a 60Hz UI timer; predicts and moves the mouse."""
+        with self._cursor_lock:
+            if not self._dragging or self._cursor_pos is None:
+                return
+            now = time.perf_counter()
+            dt = min(max(now - self._cursor_ts, 0.0), 0.05)
+            px, py = self._cursor_pos
+            vx, vy = self._cursor_vel
+            pred = (px + vx * dt, py + vy * dt)
+            ox, oy = pred[0] - px, pred[1] - py
+            norm = (ox * ox + oy * oy) ** 0.5
+            if norm > 0.02:
+                scale = 0.02 / norm
+                pred = (px + ox * scale, py + oy * scale)
+            last = self._cursor_last or pred
+            dx = (pred[0] - last[0]) * self._drag_screen[0] * 1.5
+            dy = (pred[1] - last[1]) * self._drag_screen[1] * 1.5
+            if abs(dx) + abs(dy) < 1.0:
+                return
+            self._cursor_last = pred
+        self.executor.drag_by(dx, dy)
+
+    def _reset_cursor(self) -> None:
+        with self._cursor_lock:
+            self._cursor_pos = None
+            self._cursor_vel = (0.0, 0.0)
+            self._cursor_last = None
+            self._cursor_ts = 0.0
+
     def _update_pinch(self, gesture, observation, now_ms: int) -> None:
         """Pinch either drags (hold + move) or clicks (short pinch release)."""
         self._pinch_now = False
@@ -271,6 +331,7 @@ class GestureEngine:
             self._drag_last = (cx, cy)
             self._drag_prev_delta = (0.0, 0.0)
             self._drag_velocity = (0.0, 0.0)
+            self._reset_cursor()
             self._open_since_ms = 0
             self._open_anchor = None
             self._emit_message("捏合：移动=拖动，快速松开=点击")
@@ -290,22 +351,9 @@ class GestureEngine:
         self._pinch_moved = max(self._pinch_moved, moved)
 
         if self._dragging:
-            # Lead the raw palm by ~20ms of velocity to cancel pipeline lag;
-            # clamp so a direction reversal cannot jump.
-            vx = 0.6 * (cx - self._drag_last[0]) + 0.4 * self._drag_velocity[0]
-            vy = 0.6 * (cy - self._drag_last[1]) + 0.4 * self._drag_velocity[1]
-            self._drag_velocity = (vx, vy)
-            lead_x = max(-0.025, min(0.025, vx * 0.02))
-            lead_y = max(-0.025, min(0.025, vy * 0.02))
-            tx, ty = cx + lead_x, cy + lead_y
-            raw_dx = (tx - self._drag_last[0]) * self._drag_screen[0] * 1.5
-            raw_dy = (ty - self._drag_last[1]) * self._drag_screen[1] * 1.5
-            dx = 0.7 * raw_dx + 0.3 * self._drag_prev_delta[0]
-            dy = 0.7 * raw_dy + 0.3 * self._drag_prev_delta[1]
-            if abs(dx) + abs(dy) < 1.0:
-                return
-            self.executor.drag_by(dx, dy)
-            self._drag_prev_delta = (dx, dy)
+            # The 60Hz cursor pump owns mouse movement; inference only feeds
+            # measurements, so no EMA lag and no fixed-lead overshoot.
+            self._update_cursor_target(cx, cy)
             self._drag_last = (cx, cy)
             return
 
@@ -320,6 +368,7 @@ class GestureEngine:
         self._drag_screen = self.executor.screen_size()
         self._drag_last = (cx, cy)
         self._drag_prev_delta = (0.0, 0.0)
+        self._update_cursor_target(cx, cy)
         self._emit_message("开始拖动")
 
     def _emit_click(self, now_ms: int) -> None:
@@ -338,6 +387,7 @@ class GestureEngine:
         self._drag_pending_ms = 0
         if self._dragging:
             self._dragging = False
+            self._reset_cursor()
             self.executor.end_drag()
             self.fsm.suppress_fist()
             self._emit_message("结束拖动")
@@ -363,6 +413,7 @@ class GestureEngine:
             return
         self._last_preview = now
         self._preview_pending.set()
+        self._frame_seq += 1
         try:
             height, width = frame.shape[:2]
             if width > 480:
@@ -372,7 +423,7 @@ class GestureEngine:
                     (480, max(1, int(height * scale))),
                     interpolation=cv2.INTER_AREA,
                 )
-            self._on_frame(frame)
+            self._on_frame((self._frame_seq, frame))
         except Exception:
             self._preview_pending.clear()
             logger.exception("Preview frame failed")
@@ -473,6 +524,7 @@ class GestureEngine:
                     "latency_ms": self._inference_ms,
                     "gesture_history": list(self._gesture_history),
                     "mode": self.settings.input_mode,
+                    "seq": self._frame_seq,
                     "backend": getattr(self, "_camera", None).backend_name if getattr(self, "_camera", None) else "unknown",
                     "capture_fps": self._capture_fps,
                     "frame_age_ms": (time.perf_counter() - self._frame_captured_at) * 1000.0
@@ -702,6 +754,8 @@ class GestureEngine:
                     target = 30.0
                 if self._pinch_active or self._dragging:
                     target = 30.0
+                if time.perf_counter() - self._last_target_seen < 0.25:
+                    target = 30.0
                 if not self._window_visible:
                     target = min(target, 8.0) if target > 0 else 8.0
                 if target > 0:
@@ -742,6 +796,8 @@ class GestureEngine:
 
                 try:
                     owner_result = self.owner.update(observations, now_ms)
+                    if owner_result.target is not None:
+                        self._last_target_seen = time.perf_counter()
                     self._update_motion(owner_result.target, now_ms)
                     locked = owner_result.state.value == "LOCKED"
                     if locked and not self._was_locked:
