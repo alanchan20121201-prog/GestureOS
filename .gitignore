@@ -6,6 +6,8 @@ build/
 build_final/
 dist/
 dist_final/
+dist_v2/
+build_v2/
 release/
 *.spec
 .workbuddy/

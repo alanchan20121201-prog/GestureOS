@@ -996,3 +996,9 @@ UNLOCKED / LOCKED / GRACE（2s）/ RELEASED。
 - 新增 `scripts/action_check.py`：18 项全动作端到端检查（10 个绑定、4 个挥手方向、拖动不点击、松开再捏合点击、连发、快速驻留），全部通过。
 - 78 个单元测试通过；`scripts/selfcheck.py` 12/12 全 OK。
 - 自检曾失败的根因是之前验证 exe 时留下的两个 GestureOS 进程占着摄像头，已关闭。
+
+### 36.6 发布同步
+
+- 修复后重新用 PyInstaller 打包：`dist_v2/GestureOS.exe`（158MB）。
+- 已覆盖本机 `%LOCALAPPDATA%/Programs/GestureOS/GestureOS.exe`。
+- GitHub Release `v1.0.0` 的 `GestureOS.exe` 已用 `--clobber` 更新为修复版。
