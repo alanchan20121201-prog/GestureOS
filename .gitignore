@@ -7,6 +7,8 @@ build_final/
 dist/
 dist_final/
 dist_v2/
+dist_v3/
+build_v3/
 build_v2/
 release/
 *.spec
